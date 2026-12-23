@@ -1,0 +1,30 @@
+@import "tailwindcss";
+
+@theme {
+  --color-background: #ffffff;
+  --color-foreground: #171717;
+  --animate-cursor-blink: cursor-blink 1.06s steps(1, end) infinite;
+
+  @keyframes cursor-blink {
+    50% {
+      opacity: 0;
+    }
+  }
+}
+
+body {
+  background: var(--color-background);
+  color: var(--color-foreground);
+  font-family: var(--font-absans), sans-serif;
+}
+
+::selection {
+  background: var(--color-foreground);
+  color: var(--color-background);
+}
+
+/* Hide the normal pointer while the custom one is on. */
+.block-cursor-active,
+.block-cursor-active * {
+  cursor: none !important;
+}
