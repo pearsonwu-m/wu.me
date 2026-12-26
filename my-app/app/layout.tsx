@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
 import BlockCursor from "./components/BlockCursor";
+import { WuMark } from "./components/WuMark";
 import "./globals.css";
 
 // The font for all the text.
@@ -27,6 +28,9 @@ export default function RootLayout({
       <body>
         <BlockCursor />
         {children}
+        <div className="fixed right-6 bottom-6">
+          <WuMark size={44} />
+        </div>
       </body>
     </html>
   );
