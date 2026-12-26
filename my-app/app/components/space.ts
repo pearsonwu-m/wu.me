@@ -1,12 +1,18 @@
 import * as THREE from "three";
 import { Font } from "three/addons/loaders/FontLoader.js";
 import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
-import outlines from "../fonts/absans-title.json";
+import absans from "../fonts/absans-title.json";
+import noto from "../fonts/noto-title.json";
 import { holes } from "../holes";
+import type { Title } from "../i18n";
 
-// absans-title.json holds the Absans outlines for the letters in
-// "I am Pearson" only. To write anything else, it needs more letters.
-const font = new Font(outlines);
+// These files only hold the outlines of the letters in the titles in i18n.ts:
+// Absans for the Latin letters, Noto Sans for the Chinese ones. To write
+// anything else, they need more letters.
+const font = new Font({
+  ...absans,
+  glyphs: { ...absans.glyphs, ...noto.glyphs },
+});
 
 // Use the hex colors exactly as written, with no conversions on the way.
 THREE.ColorManagement.enabled = false;
@@ -15,22 +21,22 @@ const PAPER = "#ffffff";
 const INK = "#171717";
 
 // Sizes in the scene are measured in letters: 1 is the font size.
-const CENTER = { x: 1.92, y: 0.72 }; // the middle of the two rows of text
-const ROOM = { width: 4.6, height: 3.3 }; // what must always fit on screen
-const ROW = 0.95; // how far "I am" sits above "Pearson"
+const AIR = 1; // the space above and below the text, together
+const LIFT = 0.1; // the text sits this much above the middle, for the labels
 
 const ZOOM_MS = 1200; // longer = more steps = smoother
 const SPEED_UP = 0.4; // the part of the zoom spent getting up to speed
 
 const BLUR_STEPS = 16; // the most colors to mix for one blurred pixel
 
-const LABEL_SPACE = 40; // pixels under a letter for its label
+const LABEL_SPACE = 40; // pixels under (or over) a letter for its label
 
 export type Space = ReturnType<typeof createSpace>;
 
 // `inside` is the hole to start in, or -1 to start with the whole title.
 export function createSpace(
   container: HTMLElement,
+  title: Title,
   links: HTMLElement[],
   inside: number,
 ) {
@@ -43,16 +49,32 @@ export function createSpace(
   scene.background = new THREE.Color(PAPER);
   const camera = new THREE.PerspectiveCamera(50, 1, 0.01, 100);
 
-  // "I am" on top, "Pearson" below. Each letter comes back as one shape, and
-  // each shape knows its own holes.
-  const top = font.generateShapes("I am", 1);
-  const name = font.generateShapes("Pearson", 1);
-  scene.add(makeFlat(top, INK, 2, ROW), makeFlat(name, INK, 2));
+  // Letters come back as shapes, and each shape knows its own holes.
+  const name = font.generateShapes(title.name, 1);
+  scene.add(makeFlat(name, INK, 2));
+
+  // The rows above the name. Every letter has a little space on its left, some
+  // more than others. Take that out, so all the rows start on one line.
+  title.top.forEach((words, i) => {
+    const shapes = font.generateShapes(words, 1);
+    const row = makeFlat(shapes, INK, 2);
+    row.position.x = boxOf(...name).min.x - boxOf(...shapes).min.x;
+    row.position.y = title.row * (title.top.length - i);
+    scene.add(row);
+  });
+  const text = new THREE.Box3().setFromObject(scene);
+
+  // The spot in the scene that is in the middle of the window. resize() works
+  // out `x`, because the text sits on the left.
+  const middle = { x: 0, y: (text.min.y + text.max.y) / 2 - LIFT };
 
   // Fill three of the holes with color and remember where they are.
-  const doors = holes.map(({ letter, color }) => {
-    const shape = name["Pearson".indexOf(letter)];
-    const hole = new THREE.Shape(shape.holes[0].getPoints(24));
+  const nameHoles = name.flatMap((shape) =>
+    shape.holes.map((hole) => ({ shape, hole })),
+  );
+  const doors = holes.map(({ color }, i) => {
+    const { shape, hole: outline } = nameHoles[title.doors[i]];
+    const hole = new THREE.Shape(outline.getPoints(24));
     scene.add(makeFlat([hole], color, 1));
     const center = boxOf(hole).getCenter(new THREE.Vector2());
     // Points all along the edge of the hole, measured from its center.
@@ -85,8 +107,8 @@ export function createSpace(
     // Meanwhile slide the hole to the middle of the screen.
     const slide = (distance / home) * (1 - zoom);
     return new THREE.Vector3(
-      center.x + (CENTER.x - center.x) * slide,
-      center.y + (CENTER.y - center.y) * slide,
+      center.x + (middle.x - center.x) * slide,
+      center.y + (middle.y - center.y) * slide,
       distance,
     );
   }
@@ -129,7 +151,17 @@ export function createSpace(
 
     // How tall the view is when the camera is 1 away from the text.
     const viewHeight = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-    home = Math.max(ROOM.height, ROOM.width / camera.aspect) / viewHeight;
+
+    // Make the text as big as fits, starting at the same place on the left as
+    // "Back" does in Room.tsx.
+    const margin = width < 640 ? 24 : 40;
+    // `pixels` is how many pixels one letter size gets.
+    const pixels = Math.min(
+      height / (text.max.y - text.min.y + AIR),
+      (width - 2 * margin) / (text.max.x - text.min.x),
+    );
+    home = height / (viewHeight * pixels);
+    middle.x = text.min.x + (width / 2 - margin) / pixels;
 
     // The window must fit between the edges of the hole, so the closest edge
     // point decides. 0.9 goes a touch further, to be safe.
@@ -142,13 +174,23 @@ export function createSpace(
       it.fill = 0.9 * Math.min(...reach);
     }
 
-    const pixels = height / (viewHeight * home); // pixels per letter size
     doors.forEach(({ letter }, i) => {
+      // The label goes under the text. The top box of 品 has two more boxes
+      // under it, so there the label goes on top, between the two rows.
+      const above = letter.min.y > 0.1;
+      const bottom = above ? letter.min.y : text.min.y;
+      const gap = (title.row + text.min.y - letter.max.y) * pixels;
+      const space = above ? Math.min(LABEL_SPACE, gap) : LABEL_SPACE;
+      const top = height / 2 - (letter.max.y - middle.y) * pixels;
+
       const style = links[i].style;
-      style.left = `${width / 2 + (letter.min.x - CENTER.x) * pixels}px`;
-      style.top = `${height / 2 - (letter.max.y - CENTER.y) * pixels}px`;
+      style.left = `${width / 2 + (letter.min.x - middle.x) * pixels}px`;
+      style.top = `${above ? top - space : top}px`;
       style.width = `${(letter.max.x - letter.min.x) * pixels}px`;
-      style.height = `${letter.max.y * pixels + LABEL_SPACE}px`;
+      style.height = `${(letter.max.y - bottom) * pixels + space}px`;
+      // On top, center the label in its space.
+      style.alignItems = above ? "start" : "end";
+      style.lineHeight = above ? `${space}px` : "";
     });
 
     draw();
@@ -258,16 +300,17 @@ function makeSmear(photo: THREE.Texture) {
 }
 
 // Flat shapes in one color. Higher `order` is painted later, so on top.
-function makeFlat(shapes: THREE.Shape[], color: string, order: number, y = 0) {
+function makeFlat(shapes: THREE.Shape[], color: string, order: number) {
   const mesh = new THREE.Mesh(
     new THREE.ShapeGeometry(shapes, 24),
     new THREE.MeshBasicMaterial({ color, depthTest: false }),
   );
-  mesh.position.y = y;
   mesh.renderOrder = order;
   return mesh;
 }
 
-function boxOf(shape: THREE.Shape) {
-  return new THREE.Box2().setFromPoints(shape.getPoints(24));
+function boxOf(...shapes: THREE.Shape[]) {
+  return new THREE.Box2().setFromPoints(
+    shapes.flatMap((shape) => shape.getPoints(24)),
+  );
 }

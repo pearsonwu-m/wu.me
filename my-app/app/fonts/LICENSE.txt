@@ -1,4 +1,8 @@
+Absans (Absans-Regular.woff2, absans-title.json)
 Copyright © 2023, Collletttivo (https://www.collletttivo.it/ | collletttivo@gmail.com)
+
+Noto Sans TC (noto-title.json, eight characters)
+Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
